@@ -9,7 +9,7 @@ npm run build
 npm run serve
 ```
 
-## Shader 
+## Shader
 
 ### Attributes
 
@@ -20,12 +20,14 @@ npm run serve
 
 ### Global Uniforms
 
-| Name              | Type    | Description                            |
-| :---------------- | :------ | :------------------------------------- |
-| `u_viewMatrix`    | `mat4`  | the view matrix                        |
-| `u_invViewMatrix` | `mat4`  | the inverse view matrix                |
-| `u_time`          | `float` | the current animation time in seconds  |
-| `u_resolution`    | `vec2`  | the current resolution of the viewport |
+| Name                    | Type    | Description                            |
+| :---------------------- | :------ | :------------------------------------- |
+| `u_viewMatrix`          | `mat4`  | the view matrix                        |
+| `u_invViewMatrix`       | `mat4`  | the inverse view matrix                |
+| `u_projectionMatrix`    | `mat4`  | the projection matrix                  |
+| `u_invProjectionMatrix` | `mat4`  | the inverse projection matrix          |
+| `u_time`                | `float` | the current animation time in seconds  |
+| `u_resolution`          | `vec2`  | the current resolution of the viewport |
 
 ### Varyings
 
