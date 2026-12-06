@@ -1,15 +1,16 @@
-#version 300 es
-
+// #version 300 es
 /* Shader for a */
 
-uniform mat4 u_invViewMatrix;
-uniform mat4 u_invProjectionMatrix;
+in vec3 position;
 
-in vec3 a_position;
+uniform mat4 invViewMatrix;
+uniform mat4 invProjectionMatrix;
+
+// in vec3 position;
 
 out vec2 v_coord;
 
 void main() {
-    v_coord = (u_invViewMatrix * u_invProjectionMatrix * vec4(a_position, 1)).xy;
-    gl_Position = vec4(a_position, 1);
+    v_coord = (invViewMatrix * invProjectionMatrix * vec4(position, 1)).xy;
+    gl_Position = vec4(position, 1);
 }

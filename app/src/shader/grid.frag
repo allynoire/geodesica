@@ -1,5 +1,3 @@
-#version 300 es
-
 precision highp float;
 
 #include "./common/math.glsl"
@@ -19,10 +17,11 @@ in vec2 v_coord;
 
 out vec4 o_color;
 
-uniform mat4 u_viewMatrix;
-uniform mat4 u_projectionMatrix;
-uniform vec2 u_resolution;
-
+// uniform mat4 u_viewMatrix;
+// uniform mat4 u_projectionMatrix;
+uniform vec2 resolution;
+uniform mat4 projectionMatrix;
+uniform mat4 viewMatrix;
 // Grid Unifroms
 const float u_gridSpacing = 1.0;
 const float uDomainColorAlpha = 1.0;
@@ -30,10 +29,10 @@ const float uUnitCircleAlpha = 0.5;
 
 void main() {
     
-    float lineThickness = 1. / u_resolution.y;
+    float lineThickness = 1. / resolution.y;
     vec2 z = v_coord;
 
-    mat4 mvp = u_projectionMatrix * u_viewMatrix;
+    mat4 mvp = projectionMatrix * viewMatrix;
     vec2 scale = vec2(length(mvp[0]), length(mvp[1]));
 
     vec4 Z = vec4(z, vec2(2./length(scale)));
