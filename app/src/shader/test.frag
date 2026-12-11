@@ -1,11 +1,7 @@
 precision mediump float;
 
-in vec2 v_coord;
-
-out vec4 o_color;
-
 void main() {
+    gl_FragColor = vec4(1, 1, 0, 1);
     // if (0.0 < v_coord.x && v_coord.x < 1.0 && 0.0 < v_coord.y && v_coord.y < 1.0) {
-        o_color = vec4(1, 1, 0, 1);
     // }
 }

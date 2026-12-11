@@ -1,13 +1,22 @@
-#version 300 es
+// #version 300 es
 
-uniform mat4 u_viewMatrix;
-uniform mat4 u_projectionMatrix;
+/// Interpolates `coord` directly from attribute position.
+/// Expects a planar geometry where attribute position is in world space.
+/// 
+/// Intendet use 
+/// - rendering implicit shapes with AABB
+/// - rendering implicit shapes on 3d surfaces
 
-in vec3 a_position;
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform mat4 modelMatrix;
 
-out vec2 v_coord;
+in vec3 position;
+
+out vec2 coord;
 
 void main() {
-    v_coord = a_position.xy;
-    gl_Position = u_projectionMatrix * u_viewMatrix * vec4(a_position, 1);
+    coord = position.xy;
+    mat4 mvp = projectionMatrix * viewMatrix * modelMatrix;
+    gl_Position = mvp * vec4(position, 1);
 }

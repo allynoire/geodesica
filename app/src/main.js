@@ -8,12 +8,25 @@ import GUI from 'lil-gui'
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { QuadMesh } from 'three/webgpu';
-import { DragControls } from 'three/addons/controls/DragControls.js';
+import { MapControls } from 'three/addons/controls/MapControls.js';
+import { degToRad } from 'three/src/math/MathUtils.js';
 
 import canvasVS from './shader/canvas.vert'
 import gridFS from './shader/grid2.frag'
 import testFS from './shader/test.frag'
+import geometryVS from './shader/geometry.vert'
+import surfaceVS from './shader/surface.vert'
+import debugFS from './shader/debug.frag'
+import wythoffEucFS from './shader/wythoff_euc.frag'
+import wythoffHypFS from './shader/wythoff_hyp.frag'
+import wythoffSphFS from './shader/wythoff_sph.frag'
+import mapSphFS from './shader/map_sph.frag'
+import { cos, sin } from 'three/tsl';
+import { contain } from 'three/src/extras/TextureUtils.js';
+import { shaderDefine } from './shaderutils';
 
+const PI = Math.PI
+const HALF_PI = PI/2
 
 const container = document.getElementById('scene-container')
 
@@ -22,7 +35,7 @@ const resizeObserver = new ResizeObserver(resize)
 resizeObserver.observe(container)
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
@@ -37,18 +50,150 @@ labelRenderer.domElement.style.position = 'absolute';
 labelRenderer.domElement.style.top = '0px';
 container.appendChild(labelRenderer.domElement);
 
-// const controls = new DragControls(camera, labelRenderer.domElement);
-// controls.addEventListener('change', requestRender)
-const controls = new OrbitControls(camera, labelRenderer.domElement);
-controls.minDistance = 1;
-controls.maxDistance = 100;
-controls.enablePan = true;
-controls.enableDamping = true;
-controls.addEventListener('change', requestRender)
+let renderRequested = false
+
+
+// const camera = new THREE.OrthographicCamera()
+const camera = new THREE.PerspectiveCamera();
+
+const controls = setupControls(camera, container);
+    // 
+init3DMode(camera, controls)
+// init2DMode(camera, controls)
+
+/**
+ * 
+ * @param {THREE.Camera} camera 
+ * @param {HTMLElement} domElement 
+ * @returns 
+ */
+function setupControls(camera, domElement) { 
+    const controls = new MapControls(camera, domElement);
+    
+    controls.zoomSpeed = 3;
+    controls.dampingFactor = 1.
+    controls.addEventListener('change', requestRender)
+    return controls
+}
+
+
+/**
+ * Initialize the camera and controls for 2D mode.
+ * @param {THREE.OrthographicCamera} camera 
+ * @param {MapControls} controls 
+ */
+function init2DMode(camera, controls) {
+    // camera looking down from center
+    camera.position.set(0, 1, 0);
+    camera.rotation.set(HALF_PI, 0, 0);
+
+    controls.enablePan = true;
+    controls.enableZoom = true;
+    controls.enableRotate = false;
+    controls.enableDamping = false;
+    controls.zoomToCursor = true;
+    controls.screenSpacePanning = true;
+    controls.update()
+}
+
+/**
+ * Initialize the camera and controls for 3D mode.
+ * @param {THREE.PerspectiveCamera} camera 
+ * @param {MapControls} controls 
+ */
+function init3DMode(camera, controls) {
+    
+    // camera looking at center from axis angle
+    const dist = 5;
+    const angle = degToRad(60)
+    const axis = new THREE.Vector3(1, -1, 0).normalize()
+
+    camera.position.set(0, 0, -dist)
+    camera.position.applyAxisAngle(axis, angle)
+    camera.lookAt(0, 0, 0)
+
+    // controls.maxPolarAngle = degToRad(90 - 1);
+    controls.minDistance = 1.1;
+    controls.maxDistance = 100;
+
+    controls.target.set(0, 2, 0);
+    controls.enablePan = false;
+    controls.enableZoom = true;
+    controls.enableRotate = true;
+    controls.enableDamping = true;
+    controls.zoomToCursor = false;
+
+    controls.update()
+}
+
+
+const wythoff_uniforms = {
+    iterations: { value: 10 },
+    pqr: { value: new THREE.Vector3(2, 3, 4) },
+    generator: { value: new THREE.Vector2(0, 0) }
+};
+
+
+const sphere_geometry = new THREE.SphereGeometry(1, 64, 32);
+const sphere_material = new THREE.RawShaderMaterial({
+    vertexShader: surfaceVS,
+    fragmentShader: shaderDefine(wythoffSphFS, "SURFACE_SPHERE"),
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+        ...wythoff_uniforms
+    },
+})
+const sphere_map_material = new THREE.RawShaderMaterial({
+    vertexShader: surfaceVS,
+    fragmentShader: shaderDefine(mapSphFS, "SURFACE_SPHERE"),
+    glslVersion: THREE.GLSL3
+})
+const sphere = new THREE.Mesh(sphere_geometry, sphere_material);
+sphere.translateY(2);
+sphere.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), -HALF_PI)
+
+
+const map_uniforms = {
+    sampler: { value: new THREE.Texture() }
+}
+
+const loader = new THREE.TextureLoader();
+const map_texture = loader.loadAsync("./assets/bluemarble.jpg")
+    .then(value => {
+        map_uniforms.sampler.value = value
+    })
+console.log(map_texture)
+
+
+
+const sphere_outline_material = new THREE.MeshBasicMaterial({
+    color: 0xff0000,
+    depthWrite: false,
+    depthTest: false
+});
+
+
+
+
+
+sphere.renderOrder = 2;
+const sphere_outline = new THREE.Mesh(sphere_geometry, sphere_outline_material);
+
+
+
+sphere_outline.scale.addScalar(0.1);
+sphere_outline.renderOrder = 1;
+sphere.add(sphere_outline)
+scene.add(sphere);
+
+
+
+
 
 const geometry = new THREE.BoxGeometry(1, 1, 1);
 const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
 const cube = new THREE.Mesh(geometry, material);
+cube.scale.setScalar(0.1)
 scene.add(cube);
 
 const label = new CSS2DObject(createLabel("hello"));
@@ -57,31 +202,7 @@ label.center.set(0, 0)
 cube.add(label)
 
 
-const globalUniforms = {
-    resolution: { value: new THREE.Vector2(0, 0) }
-}
 
-const gridMaterial = new THREE.RawShaderMaterial({
-    vertexShader: canvasVS,
-    fragmentShader: gridFS,
-    glslVersion: THREE.GLSL3,
-    uniforms: {
-        invProjectionMatrix: { value: camera.projectionMatrixInverse },
-        invViewMatrix: { value: camera.matrixWorld },
-        uResolution: globalUniforms.resolution,
-        projectionMatrix: { value: camera.projectionMatrix },
-        viewMatrix: { value: camera.matrixWorldInverse }
-    }
-    // wireframe: true
-})
-
-const gridMaterial2 = new THREE.MeshBasicMaterial({
-    color: 0x11ffff
-    
-});
-
-const grid = new QuadMesh(gridMaterial);
-scene.add(grid)
 
 // const lineMaterial = new THREE.LineBasicMaterial({ color: 0x00fff })
 
@@ -132,22 +253,109 @@ const points = new THREE.Points(pointsGeometry, pointsMaterial)
 
 scene.add(points)
 
-camera.position.z = 5;
-
-let renderRequested = false
 
 
-const gui = new GUI()
+const globalUniforms = {
+    resolution: { value: new THREE.Vector2(0, 0) }
+}
+
+const gridMaterial = new THREE.RawShaderMaterial({
+    vertexShader: canvasVS,
+    fragmentShader: gridFS,
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+        invProjectionMatrix: { value: camera.projectionMatrixInverse },
+        invViewMatrix: { value: camera.matrixWorld },
+        uResolution: globalUniforms.resolution,
+        projectionMatrix: { value: camera.projectionMatrix },
+        viewMatrix: { value: camera.matrixWorldInverse }
+    }
+    // wireframe: true
+})
+
+const gridMaterial2 = new THREE.MeshBasicMaterial({
+    color: 0x11ffff
+    
+});
+
+const grid = new QuadMesh(gridMaterial);
+
+// scene.add(grid)
+
+
+const planeSize = 1000;
+const planeGeometry = new THREE.PlaneGeometry(planeSize, planeSize)
+
+
+
+const plane_wythoff_material = new THREE.RawShaderMaterial({
+    vertexShader: surfaceVS,
+    fragmentShader: wythoffSphFS,
+    uniforms: {
+        ...wythoff_uniforms
+    },
+    glslVersion: THREE.GLSL3
+    // uniforms: {
+    //     viewMatrix: { value: camera.matrix },
+    //     projectionMatrix: { value: camera.projectionMatrix },
+    // }
+})
+
+const plane_map_material = new THREE.RawShaderMaterial({
+    vertexShader: surfaceVS,
+    fragmentShader: mapSphFS,
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+        ...map_uniforms
+    }
+})
+
+const plane = new THREE.Mesh(planeGeometry, plane_wythoff_material)
+plane.rotateX(-HALF_PI)
+scene.add(plane)
+
+
+const fsqMaterial = new THREE.RawShaderMaterial({
+    vertexShader: canvasVS,
+    fragmentShader: wythoffHypFS,
+    uniforms: {
+        ...wythoff_uniforms
+    },
+    glslVersion: THREE.GLSL3
+})
+const fsq = new QuadMesh(fsqMaterial)
+// scene.add(fsq)
+
+
+
+const gui = new GUI();
+
 const params = {
-    lineColor: 0xff0000
+    lineColor: 0xff0000,
 }
 gui.addColor(params, "lineColor")
     .onChange((value) => line2Material.color.set(value))
 
-gui.onChange(requestRender)
+
+gui.add(wythoff_uniforms.iterations, "value").name("Iterations")
+    .onChange(requestRender)
+
+gui_addVector(gui, wythoff_uniforms.pqr.value, "pqr")
+    .onChange(requestRender)
 
 
-requestRender()
+function gui_addVector(gui, vector, name) {
+    const folder = gui.addFolder(name)
+    const axes = ['x', 'y', 'z'].filter((axis) => axis in vector)
+    
+    for (const axis of axes) {
+        folder.add(vector, axis)
+    }
+
+    return folder
+}
+
+
 
 function requestRender() {
     if (!renderRequested) {
@@ -159,7 +367,9 @@ function requestRender() {
 function render(time) {
     renderRequested = false
     console.log("render")
-    controls.update()
+    if (controls.enableDamping) {
+        controls.update()
+    }
     const sidebar = document.getElementById('sidebar')
     // sidebar.style.width = `${800 * (0.5 * Math.sin(time * 0.001) + 0.5)}px`  
 
@@ -169,13 +379,23 @@ function render(time) {
 }
 
 function resize(entries) {
+    console.log("resizing")
 
     const width = container.clientWidth;
     const height = container.clientHeight;
 
     globalUniforms.resolution.value.set(width, height)
 
-    camera.aspect = width / height;
+    if (camera instanceof THREE.PerspectiveCamera) {
+        camera.aspect = width / height;
+    }
+    if (camera instanceof THREE.OrthographicCamera) {
+        const a = width / height
+        camera.left = -a
+        camera.right = a
+        camera.top = 1
+        camera.bottom = -1
+    }
 
     camera.updateProjectionMatrix();
 
