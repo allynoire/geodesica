@@ -9,6 +9,17 @@ body {
     background: rgba(0, 0, 0, .6);
 }
 
+.axis-label {
+    color: black;
+    background: transparent;
+    -webkit-text-stroke-color: white;
+    -webkit-text-stroke-width: 0.5px;
+    -webkit-text-fill-color: black;
+    /* stroke: white round 0.2px; */
+    /* outline: white thin solid; */
+    font-size: 1em;
+}
+
 .flex {
     display: flex;
     height: 100vh;

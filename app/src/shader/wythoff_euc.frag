@@ -24,7 +24,7 @@ uniform vec3 pqr;
 uniform vec2 generator;
 uniform int iterations;
 
-in vec2 coord;
+in vec3 surface_coord;
 
 out vec4 frag_color;
 
@@ -90,7 +90,7 @@ void main() {
 
 
     // position
-    vec2 z = coord;
+    vec2 z = surface_coord.xy;
     vec2 g = generator;
     vec3 pqr = pqr;
 

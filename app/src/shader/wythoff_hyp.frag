@@ -25,7 +25,7 @@ uniform vec3 pqr;
 uniform vec2 generator;
 uniform int iterations;
 
-in vec2 coord;
+in vec3 surface_coord;
 
 out vec4 frag_color;
 
@@ -88,7 +88,7 @@ vec2 involution(vec2 z, mat3 edges, int iter, out float parity) {
 
 void main() {
     
-    vec2 z = coord; // position on the complex plane
+    vec2 z = surface_coord.xy; // position on the complex plane
     vec2 g = generator; // generator
     vec3 pqr = pqr;
 
