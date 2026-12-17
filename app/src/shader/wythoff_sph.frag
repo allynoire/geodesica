@@ -28,15 +28,7 @@ in vec3 surface_coord;
 out vec4 frag_color;
 
 
-vec3 lift_point_to_sphere(vec2 v) {
-        // v /= 3.0;
-    float rsq = dot(v, v);
-    return vec3(
-        (2. * v.x) / (1. + rsq),
-        (2. * v.y) / (1. + rsq),
-        (-1. + rsq) / (1. + rsq)
-    );
-}
+
 
 
 // returns the normal vectors of the planes that intersect with the triangle on the sphere

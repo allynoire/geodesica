@@ -87,7 +87,7 @@ vec2 involution(vec2 z, mat3 edges, int iter, out float parity) {
 
 
 void main() {
-    
+
     vec2 z = surface_coord.xy; // position on the complex plane
     vec2 g = generator; // generator
     vec3 pqr = pqr;
@@ -106,9 +106,10 @@ void main() {
     vec2 gInv = involution(g, edges, 32, parity);
     vec2 zInv = involution(z, edges, iterations, parity);
 
-    // fragColor = vec4(vec3(step(0., parity)), 1);
+    frag_color = vec4(vec3(step(0., parity)), 1);
 
-    // return;
+    return;
+
 
 
     float sides[3];

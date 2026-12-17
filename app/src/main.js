@@ -2,76 +2,62 @@ import * as THREE from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js'
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
-
-import GUI from 'lil-gui'
-
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { QuadMesh } from 'three/webgpu';
 import { MapControls } from 'three/addons/controls/MapControls.js';
-import { clamp, degToRad } from 'three/src/math/MathUtils.js';
-
-import canvasVS from './shader/canvas.vert'
-import testFS from './shader/test.frag'
-import geometryVS from './shader/geometry.vert'
-import surfaceVS from './shader/surface.vert'
-import debugFS from './shader/debug.frag'
-import wythoffEucFS from './shader/wythoff_euc.frag'
-import wythoffHypFS from './shader/wythoff_hyp.frag'
-import wythoffSphFS from './shader/wythoff_sph.frag'
-import mapSphFS from './shader/map_sph.frag'
-import { cos, sin } from 'three/tsl';
-import { contain } from 'three/src/extras/TextureUtils.js';
-import { shaderDefine } from './shaderutils';
-import { getGroundProjectedNormal } from 'three/examples/jsm/tsl/utils/GroundedSkybox.js';
+import { degToRad } from 'three/src/math/MathUtils.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import GUI from 'lil-gui'
+import { shaderDefine, shaderDefines } from './shaderutils';
 import { CoordGrid2D } from './components/CoordGrid2D';
+import { GeometryModel, GridType, Params } from './Params';
+import * as Wythoff from './math/wythoff.js'
 
+// Shader sources
+import canvasVS from './shader/canvas.vert'
+import wythoffFS from './shader/Wythoff.frag'
+
+// Mathematical constants
 const PI = Math.PI
 const HALF_PI = PI / 2
 
-// const LAYER_DEFAULT = 1;
-const LAYER_EUC_VIEW = 2;
-const LAYER_SPH_VIEW = 3;
-const LAYER_HYP_VIEW = 4;
+// Layers
+const GEOMETRY_LAYERS = {
+    [GeometryModel.EuclideanPlane]: 1,
+    [GeometryModel.SphericalStereo]: 2,
+    [GeometryModel.HyperbolicDisk]: 3,
+}
 
-
-
+// DomElement
 const container = document.getElementById('scene-container')
-
-
 const resizeObserver = new ResizeObserver(resize)
 resizeObserver.observe(container)
-
-const scene = new THREE.Scene();
-
-
-
+ 
+// Setup GL renderer
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(container.clientWidth, container.clientHeight);
-// renderer.setAnimationLoop(render);
 renderer.setPixelRatio(window.devicePixelRatio)
-
 container.appendChild(renderer.domElement);
 
+// Setup label renderer
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.setSize(container.clientWidth, container.clientHeight)
 labelRenderer.domElement.style.position = 'absolute';
 labelRenderer.domElement.style.top = '0px';
 container.appendChild(labelRenderer.domElement);
 
-let renderRequested = false
 
+// Setup scene and render loop
+let renderRequested = false;
+const params = new Params().tryLoad();
+window.addEventListener('beforeunload', () => params.save())
 
-const camera = new THREE.OrthographicCamera()
-camera.layers.disableAll();
-camera.layers.enable(0)
-camera.layers.enable(LAYER_EUC_VIEW)
-// const camera = new THREE.PerspectiveCamera();
-
+const camera = new THREE.OrthographicCamera();
+const scene = new THREE.Scene();
 const controls = setupControls(camera, container);
-// 
-// init3DMode(camera, controls)
-init2DMode(camera, controls)
+
+init2DMode(camera, controls);
+initGeometryModel(params.view.geometryModel, camera);
+
 
 /**
  * 
@@ -81,7 +67,6 @@ init2DMode(camera, controls)
  */
 function setupControls(camera, domElement) {
     const controls = new MapControls(camera, domElement);
-
     controls.zoomSpeed = 2;
     controls.dampingFactor = 1.
     controls.addEventListener('change', requestRender)
@@ -139,184 +124,66 @@ function init3DMode(camera, controls) {
     controls.update()
 }
 
-
-const wythoff_uniforms = {
-    iterations: { value: 10 },
-    pqr: { value: new THREE.Vector3(2, 3, 4) },
-    generator: { value: new THREE.Vector2(0, 0) }
-};
-
-
-const sphere_geometry = new THREE.SphereGeometry(1, 64, 32);
-const sphere_material = new THREE.RawShaderMaterial({
-    vertexShader: surfaceVS,
-    fragmentShader: shaderDefine(wythoffSphFS, "SURFACE_SPHERE"),
-    glslVersion: THREE.GLSL3,
-    uniforms: {
-        ...wythoff_uniforms
-    },
-})
-const sphere_map_material = new THREE.RawShaderMaterial({
-    vertexShader: surfaceVS,
-    fragmentShader: shaderDefine(mapSphFS, "SURFACE_SPHERE"),
-    glslVersion: THREE.GLSL3
-})
-const sphere = new THREE.Mesh(sphere_geometry, sphere_material);
-sphere.translateY(2);
-sphere.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), -HALF_PI)
-
-
-const map_uniforms = {
-    sampler: { value: new THREE.Texture() }
+/**
+ * 
+ * @param {GeometryModel} model 
+ * @param {THREE.Camera} camera 
+ */
+function initGeometryModel(model, camera) {
+    const layer = GEOMETRY_LAYERS[model];
+    if (layer == undefined) { 
+        console.debug("Unknown geometry model: ", model)
+        return
+    }
+    Object.values(GEOMETRY_LAYERS).forEach(layer => {
+        camera.layers.disable(layer);
+    });
+    camera.layers.enable(layer);
 }
 
-const loader = new THREE.TextureLoader();
-const map_texture = loader.loadAsync("./assets/bluemarble.jpg")
-    .then(value => {
-        map_uniforms.sampler.value = value
-    })
-console.log(map_texture)
+const coordLabelElement = document.createElement('div');
+coordLabelElement.classList.add('label', 'coord-label');
+
+const coordLabel = new CSS2DObject(coordLabelElement);
+coordLabel.center.set(0, 1)
+
+container.addEventListener('mousemove', ev => {
+    const mouse = new THREE.Vector3(
+        ( ev.clientX / container.clientWidth ) * 2 - 1,
+        0.0
+        - ( ev.clientY / container.clientHeight ) * 2 + 1,
+        1.0
+    );
+
+    mouse.applyMatrix4(camera.projectionMatrixInverse);
+    mouse.applyMatrix4(camera.matrixWorld);
+
+    const x = mouse.x;
+    const y = mouse.z;
+
+    coordLabel.element.innerText = `${x.toPrecision(2)} + ${y.toPrecision(2)}i`
+    coordLabel.position.set(x, 0, y)
+    labelRenderer.render(scene, camera)
+})
+
+scene.add(coordLabel);
 
 
-
-const sphere_outline_material = new THREE.MeshBasicMaterial({
-    color: 0xff0000,
-    depthWrite: false,
-    depthTest: false
-});
+const wythoffUniforms = {
+    iterations: { value: 0 },
+    pqr: { value: new THREE.Vector3() },
+    generator: { value: new THREE.Vector2() }
+};
 
 const globalUniforms = {
     resolution: { value: new THREE.Vector2(0, 0) }
 }
-
-
-sphere.renderOrder = 2;
-const sphere_outline = new THREE.Mesh(sphere_geometry, sphere_outline_material);
-
-
-
-sphere_outline.scale.addScalar(0.1);
-sphere_outline.renderOrder = 1;
-sphere.add(sphere_outline)
-// scene.add(sphere);
-
 
 const coordGrid2D = new CoordGrid2D()
 coordGrid2D.renderOrder = 4;
 coordGrid2D.layers.set(1)
 
 scene.add(coordGrid2D)
-// scene.add(coordGrid)
-
-const geometry = new THREE.BoxGeometry(1, 1, 1);
-const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
-const cube = new THREE.Mesh(geometry, material);
-cube.scale.setScalar(0.1)
-// scene.add(cube);
-
-// const label = new CSS2DObject(createLabel("hello"));
-// label.position.set(0.5, 0.5, 0.5);
-// label.center.set(0, 0)
-// cube.add(label)
-
-
-
-
-// const lineMaterial = new THREE.LineBasicMaterial({ color: 0x00fff })
-
-// const points = [];
-// points.push( new THREE.Vector3( - 10, 0, 0 ) );
-// points.push( new THREE.Vector3( 0, 10, 0 ) );
-// points.push( new THREE.Vector3( 10, 0, 0 ) );
-
-// const pointsGeometry = new THREE.BufferGeometry().setFromPoints( points );
-
-// const line = new THREE.Line(pointsGeometry, lineMaterial)
-
-const line2Geometry = new LineGeometry();
-line2Geometry.setFromPoints([
-    new THREE.Vector3(-1, 0, -1),
-    new THREE.Vector3(-1, 0, 1),
-    new THREE.Vector3(1, 0, 1),
-    new THREE.Vector3(1, 0, -1),
-])
-
-const line2Material = new LineMaterial({
-    color: 0x00aaff,
-    linewidth: 2,
-    // wireframe: true
-})
-
-const line2 = new Line2(line2Geometry, line2Material)
-line2.computeLineDistances();
-// scene.add(line2)
-
-
-const pointsMaterial = new THREE.PointsMaterial({
-    color: 0xff0000,
-    size: 4,
-
-    sizeAttenuation: false
-})
-
-const pointsGeometry = new THREE.BufferGeometry()
-pointsGeometry.setFromPoints([
-    new THREE.Vector3(-1, 0, -1),
-    new THREE.Vector3(-1, 0, 1),
-    new THREE.Vector3(1, 0, 1),
-    new THREE.Vector3(1, 0, -1),
-])
-
-const points = new THREE.Points(pointsGeometry, pointsMaterial)
-
-// scene.add(points)
-
-
-
-const planeSize = 1000;
-const planeGeometry = new THREE.PlaneGeometry(planeSize, planeSize)
-
-
-
-const plane_wythoff_material = new THREE.RawShaderMaterial({
-    vertexShader: surfaceVS,
-    fragmentShader: wythoffSphFS,
-    uniforms: {
-        ...wythoff_uniforms
-    },
-    glslVersion: THREE.GLSL3
-    // uniforms: {
-    //     viewMatrix: { value: camera.matrix },
-    //     projectionMatrix: { value: camera.projectionMatrix },
-    // }
-})
-
-const plane_map_material = new THREE.RawShaderMaterial({
-    vertexShader: surfaceVS,
-    fragmentShader: mapSphFS,
-    glslVersion: THREE.GLSL3,
-    uniforms: {
-        ...map_uniforms
-    }
-})
-
-const plane = new THREE.Mesh(planeGeometry, plane_wythoff_material)
-plane.rotateX(-HALF_PI)
-// scene.add(plane)
-
-
-const fsqMaterial = new THREE.RawShaderMaterial({
-    vertexShader: canvasVS,
-    fragmentShader: wythoffHypFS,
-    uniforms: {
-        ...wythoff_uniforms
-    },
-    glslVersion: THREE.GLSL3
-})
-const fsq = new QuadMesh(fsqMaterial)
-// scene.add(fsq)
-
-
 
 const eucView = createEucView();
 const hypView = createHypView();
@@ -326,39 +193,104 @@ scene.add(eucView);
 scene.add(hypView);
 scene.add(sphView);
 
+const gui = createGUI();
+
+syncWythoffParams(params.wythoff);
+syncGridParams(params.grid)
 
 
+function syncWythoffParams() {
+    const { pqr, iterations, generator } = params.wythoff;
+    
+    const errors = Wythoff.validate(Object.values(pqr));
 
+    errors.forEach(msg => console.warn(msg))
 
-const gui = new GUI();
-
-const params = {
-    lineColor: 0xff0000,
-    activeLayer: LAYER_EUC_VIEW,
-
+    if (params.view.autoselectModel) {
+        const k = Wythoff.curvature(Object.values(pqr));
+        let model = GeometryModel.EuclideanPlane;
+        if (k < 0) { model = GeometryModel.HyperbolicDisk; }
+        if (k > 0) { model = GeometryModel.SphericalStereo; }
+        console.log(k, model)
+        params.view.geometryModel = model;
+        initGeometryModel(model, camera)
+    }
+    wythoffUniforms.iterations.value = iterations;
+    wythoffUniforms.pqr.value.copy(pqr)
+    wythoffUniforms.generator.value.copy(generator)
 }
 
-gui.add(params, "activeLayer")
-    .onChange(value => {
-        camera.layers.disableAll()
-        camera.layers.enable(0)
-        camera.layers.enable(value)
-        requestRender()
+function syncGridParams(params) {
+    coordGrid2D._gridType = params.type
+    coordGrid2D._enableDomainColor = params.enableDomainColor
+    coordGrid2D._cartesianStep.copy(params.cartesianStep)
+    coordGrid2D._cartesianSubdivisions.copy(params.cartesianSubdivisions);
+    coordGrid2D._polarStep.copy(params.polarStep)
+    coordGrid2D._polarSubdivisions.copy(params.polarSubdivisions)
+}
+
+function createGUI() {
+    const gui = new GUI();
+
+    gui.onChange(() => {
+        requestRender();
     })
 
-gui.addColor(params, "lineColor")
-    .onChange((value) => line2Material.color.set(value))
+    const viewGUI = gui.addFolder('View');
+    
+    viewGUI.add(params.view, "geometryModel")
+        .name("Geometry Model")
+        .options({
+            EuclideanPlane: GeometryModel.EuclideanPlane,
+            SphericalStereo: GeometryModel.SphericalStereo,
+            HyperbolicDisk: GeometryModel.HyperbolicDisk
+        })
+        .listen(true)
+        .onChange((value) => initGeometryModel(value, camera));
+
+    viewGUI.add(params.view, 'autoselectModel');
 
 
-gui.add(wythoff_uniforms.iterations, "value").name("Iterations")
-    .onChange(requestRender)
 
-gui_addVector(gui, wythoff_uniforms.pqr.value, "pqr")
-    .onChange(requestRender)
+    const wythoffGUI = gui.addFolder('Wythoff')
+        .onChange(() => syncWythoffParams(params.wythoff));
 
+    wythoffGUI.add(params.wythoff, 'iterations')
+        .name("Iterations")
 
-function gui_addVector(gui, vector, name) {
-    const folder = gui.addFolder(name)
+    gui_addVector(wythoffGUI, params.wythoff, 'pqr')
+        .title("Wythoff Symbol")
+        
+    gui_addVector(wythoffGUI, params.wythoff, 'generator')    
+        .title("Generator Point")
+
+    const gridGUI = gui.addFolder('Grid')
+        .onChange(() => syncGridParams(params.grid));
+
+    gridGUI.add(params.grid, 'type')
+        .name("Type")
+        .options({
+            Cartesian: GridType.Cartesian,
+            Polar: GridType.Polar
+        })
+
+    gridGUI.add(params.grid, 'enableDomainColor')
+        .name("Domain Color");
+
+    gui_addVector(gridGUI, params.grid, 'cartesianSubdivisions')
+        .title("Cartesian Subdivisions")
+        .close();
+        
+    gui_addVector(gridGUI, params.grid, 'polarSubdivisions')
+        .title("Polar Subdivisions")
+        .close()   ;
+
+    return gui;
+}
+
+function gui_addVector(gui, object, property) {
+    const folder = gui.addFolder(property);
+    const vector = object[property];
     const axes = ['x', 'y', 'z'].filter((axis) => axis in vector)
 
     for (const axis of axes) {
@@ -367,7 +299,6 @@ function gui_addVector(gui, vector, name) {
 
     return folder
 }
-
 
 
 function requestRender() {
@@ -379,7 +310,7 @@ function requestRender() {
 
 function render(time) {
     renderRequested = false
-    console.log("render")
+    console.debug("Rendering")
     if (controls.enableDamping) {
         controls.update()
     }
@@ -395,14 +326,10 @@ function render(time) {
 }
 
 function resize(entries) {
-    console.log("resizing")
-
+    
     const width = container.clientWidth;
     const height = container.clientHeight;
-
-    console.log(`display size: (${width}, ${height})`)
-
-
+    
     if (camera instanceof THREE.PerspectiveCamera) {
         camera.aspect = width / height;
     }
@@ -414,48 +341,21 @@ function resize(entries) {
         camera.bottom = -height / a
     }
 
+    const resolution = globalUniforms.resolution.value;
+
     camera.updateProjectionMatrix();
 
     renderer.setSize(width, height);
-    renderer.getDrawingBufferSize(globalUniforms.resolution.value)
+    renderer.getDrawingBufferSize(resolution)
     labelRenderer.setSize(width, height);
+
+    console.debug(
+        'Resizing:',
+        `Client: (${width}, ${height}),`,
+        `Buffer: (${resolution.x}, ${resolution.y})`)
 
     requestRender()
 }
-
-/**
- * 
- * @param {THREE.OrthographicCamera} camera 
- * @returns 
- */
-function getVisibleBounds(camera) {
-
-    const halfWidth = (camera.right - camera.left) / (2 * camera.zoom);
-    const halfHeight = (camera.top - camera.bottom) / (2 * camera.zoom);
-
-    const centerX = camera.position.x + (camera.left + camera.right) / (2 * camera.zoom);
-    const centerZ = camera.position.z + (camera.top + camera.bottom) / (2 * camera.zoom);
-
-    return {
-        minX: centerX - halfWidth,
-        maxX: centerX + halfWidth,
-        minZ: centerZ - halfHeight,
-        maxZ: centerZ + halfHeight,
-        width: halfWidth * 2,
-        height: halfHeight * 2,
-    };
-}
-
-
-function createLabelElement() {
-    const div = document.createElement('div');
-    div.className = 'label';
-    div.style.backgroundColor = 'transparent';
-    return div
-}
-
-
-
 
 function createEucView() {
 
@@ -463,16 +363,16 @@ function createEucView() {
 
     const wythoff_material = new THREE.RawShaderMaterial({
         vertexShader: canvasVS,
-        fragmentShader: wythoffEucFS,
+        fragmentShader: shaderDefine(wythoffFS, "EUCLIDEAN"),
         glslVersion: THREE.GLSL3,
         uniforms: {
-            ...wythoff_uniforms
+            ...wythoffUniforms
         }
     });
 
     const wythoff_mesh = new QuadMesh(wythoff_material);
     wythoff_mesh.frustumCulled = false;
-    wythoff_mesh.layers.set(LAYER_EUC_VIEW)
+    wythoff_mesh.layers.set(GEOMETRY_LAYERS[GeometryModel.EuclideanPlane])
     group.add(wythoff_mesh);
 
     return group;
@@ -483,16 +383,16 @@ function createSphView() {
 
     const wythoff_material = new THREE.RawShaderMaterial({
         vertexShader: canvasVS,
-        fragmentShader: wythoffSphFS,
+        fragmentShader: shaderDefine(wythoffFS, "SPHERICAL"),
         glslVersion: THREE.GLSL3,
         uniforms: {
-            ...wythoff_uniforms
+            ...wythoffUniforms
         }
     });
 
     const wythoff_mesh = new QuadMesh(wythoff_material);
     wythoff_mesh.frustumCulled = false;
-    wythoff_mesh.layers.set(LAYER_SPH_VIEW);
+    wythoff_mesh.layers.set(GEOMETRY_LAYERS[GeometryModel.SphericalStereo])
     group.add(wythoff_mesh);
 
     return group
@@ -503,18 +403,17 @@ function createHypView() {
 
     const wythoff_material = new THREE.RawShaderMaterial({
         vertexShader: canvasVS,
-        fragmentShader: wythoffHypFS,
+        fragmentShader: shaderDefine(wythoffFS, "HYPERBOLIC"),
         glslVersion: THREE.GLSL3,
         uniforms: {
-            ...wythoff_uniforms
+            ...wythoffUniforms
         }
     });
 
     const wythoff_mesh = new QuadMesh(wythoff_material);
     wythoff_mesh.frustumCulled = false;
-    wythoff_mesh.layers.set(LAYER_HYP_VIEW);
+    wythoff_mesh.layers.set(GEOMETRY_LAYERS[GeometryModel.HyperbolicDisk]);
     group.add(wythoff_mesh);
 
     return group
 }
-

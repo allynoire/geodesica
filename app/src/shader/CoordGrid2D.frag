@@ -8,14 +8,23 @@ precision mediump float;
 
 #include "common/hsluv.glsl"
 
-const float MAJOR_OPACITY = 0.8;
-const float MINOR_OPACITY = 0.2;
-const float MAJOR_THICKNESS = 3.00;
-const float MINOR_THICKNESS = 2.0; 
-const vec3 GRID_COLOR = vec3(0.5);
+#ifndef GRID_TYPE_CARTESIAN
+#define GRID_TYPE_CARTESIAN 0
+#endif
 
-uniform float majorStep;
-uniform float minorStep;
+#ifndef GRID_TYPE_POLAR
+#define GRID_TYPE_POLAR 1
+#endif
+
+const float MAJOR_OPACITY = 0.8;
+const float MINOR_OPACITY = 0.5;
+const float MAJOR_THICKNESS = 2.0;
+const float MINOR_THICKNESS = 1.0;
+
+uniform vec2 majorStep;
+uniform vec2 minorStep;
+uniform vec4 gridColor;
+uniform int gridType;
 
 in vec3 surface_coord;
 
@@ -25,7 +34,10 @@ vec3 getDomainColor(vec2 p) {
     return hpluvToRgb(degrees(atan(p.y, p.x)), 100., 80.);
 }
 
-float getGrid(vec2 p, float stepSize, float thickness) {
+float getGrid(vec2 p, vec2 stepSize, float thickness) {
+    if (gridType == GRID_TYPE_POLAR) {
+        p = vec2(length(p), atan(p.y, p.x));
+    }
     vec2 r = p / stepSize;
     vec2 grid = abs(fract(r - 0.5) - 0.5) / (fwidth(r) * thickness); 
     float line = min(grid.x, grid.y);
@@ -41,7 +53,9 @@ void main() {
     float alpha = max(g1 * MAJOR_OPACITY, g2 * MINOR_OPACITY);
     if (alpha <= 0.01) discard;
 
-    vec3 color = getDomainColor(p);
+    
+    vec3 domainColor = getDomainColor(p);
+    vec3 color = mix(domainColor, gridColor.rgb, gridColor.a);
 
     frag_color = vec4(color, alpha);
 }

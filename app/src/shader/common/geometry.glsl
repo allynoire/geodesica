@@ -21,7 +21,10 @@ vec2 reflectOnLine(vec2 p, vec3 L) {
     return p - L.xy * sdLine(p, L) * 2.0;
 }
 
-float sdCircle(vec2 v, vec3 c) { return length(v - c.xy) - sqrt(c.z); }
+float sdCircle(vec2 v, vec3 c) 
+{ 
+    return sign(c.z) * (length(v - c.xy) - sqrt(abs(c.z)));
+}
 
 float sdGeodesic(vec2 z, vec3 G) { 
     return G.z == 0.0 ? sdLine(z, G) : sdCircle(z, G);
@@ -32,14 +35,14 @@ vec3 createPolar(vec2 p) { return vec3(p.xy, -0.5 * dot(p, p) - 0.5); }
 vec3 createGeodesic(vec2 p, vec2 q) {
     vec3 l1 = createPolar(p);
     vec3 l2 = createPolar(q);
-    vec3 a = cross(l1, l2); // intersect
+    vec3 a = cross(l2, l1); // intersect
     if (abs(a.z) < TOL) {
         vec2 n = normalize(perp(p-q));
         return vec3(n, 0.0);
     }
     else {
         vec2 c = a.xy / a.z;
-        float r2 = lengthSq(c - p);
+        float r2 = lengthSq(c - p) * sign(a.z);
         return vec3(c, r2);
     }
 }

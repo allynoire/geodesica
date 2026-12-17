@@ -20,6 +20,12 @@ body {
     font-size: 1em;
 }
 
+.coord-label {
+    display: none;
+    color: white;
+    background-color: red;
+}
+
 .flex {
     display: flex;
     height: 100vh;
@@ -27,7 +33,7 @@ body {
 }
 
 .col {
-    border: solid thin black;
+    /* border: solid thin black; */
 }
 
 #sidebar {
